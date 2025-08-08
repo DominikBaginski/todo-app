@@ -1,0 +1,99 @@
+version: '3.9'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: todo-app-php
+    working_dir: /var/www/html
+    volumes:
+      - ./:/var/www/html
+    environment:
+      APP_ENV: local
+      APP_DEBUG: 'true'
+      APP_URL: http://localhost
+    depends_on:
+      - mysql
+    networks:
+      - todo
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: todo-app-nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+    networks:
+      - todo
+
+  mysql:
+    image: mysql:8.0
+    container_name: todo-app-mysql
+    restart: always
+    environment:
+      MYSQL_DATABASE: laravel
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_USER: laravel
+      MYSQL_PASSWORD: laravel
+    ports:
+      - "33060:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+    networks:
+      - todo
+
+  queue:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: todo-app-queue
+    working_dir: /var/www/html
+    command: bash -lc "composer install && php artisan queue:work --verbose --tries=3 --timeout=90"
+    volumes:
+      - ./:/var/www/html
+    depends_on:
+      - app
+      - mysql
+    networks:
+      - todo
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: todo-app-scheduler
+    working_dir: /var/www/html
+    command: bash -lc "while [ true ]; do php artisan schedule:run --verbose --no-interaction; sleep 60; done"
+    volumes:
+      - ./:/var/www/html
+    depends_on:
+      - app
+      - mysql
+    networks:
+      - todo
+
+  node:
+    image: node:18-alpine
+    container_name: todo-app-node
+    working_dir: /var/www/html
+    volumes:
+      - ./:/var/www/html
+    command: sh -lc "npm ci && npm run dev -- --host"
+    ports:
+      - "5173:5173"
+    networks:
+      - todo
+
+volumes:
+  db-data:
+
+networks:
+  todo:
+    driver: bridge
+
+
